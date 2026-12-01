@@ -1152,8 +1152,6 @@ function KelompokTermin({ jenis, judul, proyek, progres, termin, nilai, aksi }) 
     }, `Bukti pembayaran ${nama} diunggah.`);
   };
   const standar = polaPersen(terminStandar().map(([, p]) => p));
-  const sesuai = polaPersen(termin.map((t) => t.persen)) === standar;
-  const adaBayar = termin.some((t) => t.lunas_tgl || Number(t.dibayar) > 0);
   const buatStandar = () =>
     aksi.jalankan(() => A.buatTerminStandar(proyek.id, jenis), `Termin ${judul.toLowerCase()} dibuat (${standar}).`);
   const aturan = "DP 50%, 40% saat progres 50%, pelunasan 10%.";
@@ -1185,17 +1183,6 @@ function KelompokTermin({ jenis, judul, proyek, progres, termin, nilai, aksi }) 
             <p className="note b-warn">
               Total persen termin {total.toLocaleString("id-ID")}%, {total < 100 ? `kurang ${(100 - total).toLocaleString("id-ID")}%` : `lebih ${(total - 100).toLocaleString("id-ID")}%`} dari 100%.
             </p>
-          )}
-          {!sesuai && (
-            <div className="note b-warn stack" style={{ gap: 8 }}>
-              <span>Pola termin belum sesuai aturan, seharusnya {standar}.</span>
-              {!adaBayar && (
-                <button type="button" className="act" style={{ alignSelf: "flex-start" }} disabled={aksi.sibuk}
-                  onClick={() => confirm(`Ganti semua termin ${judul.toLowerCase()} dengan pola ${standar}?`) && buatStandar()}>
-                  Susun ulang sesuai aturan
-                </button>
-              )}
-            </div>
           )}
           {/* Tiap termin satu kartu; judulnya otomatis Termin 1, 2, 3, ... sesuai urutan. */}
           {termin.map((t, i) => {
