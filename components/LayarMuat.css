@@ -1,0 +1,48 @@
+/* Layar loading logo Ø Taraco (components/LayarMuat.jsx). Berkas sendiri karena
+   dipakai dua root layout: aplikasi lapangan (globals.css) dan portal (portal.css).
+   z-index 300 = di atas tab bar dan modal kamera. */
+.ld {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: #f5f5f5;
+  text-align: center;
+}
+.ld-wrap { display: flex; flex-direction: column; align-items: center; gap: 26px; animation: ld-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.ld-art { display: block; width: 148px; height: 148px; overflow: visible; }
+.ld-track { fill: none; stroke: #1f1d1d; stroke-opacity: 0.08; stroke-width: 2.5; }
+.ld-orbit { transform-origin: 0 0; animation: ld-spin 1.8s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite; }
+.ld-orbit circle { fill: none; stroke: #4a4646; stroke-linecap: round; stroke-width: 4; }
+.ld-orbit .ld-tail { stroke-width: 2.5; opacity: 0.3; }
+.ld-ghost { opacity: 0.08; }
+.ld-isi { fill: #1f1d1d; }
+.ld-miring { stroke: #1f1d1d; stroke-width: 31; }
+.ld-sweep, .ld-cut { fill: none; stroke-dasharray: 1 1; stroke-dashoffset: 1; }
+.ld-sweep { stroke: #fff; stroke-width: 96; animation: ld-sweep 2.8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.ld-cut { stroke: #1f1d1d; stroke-width: 31; animation: ld-cut 2.8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.ld-mark { transform-origin: 0 0; animation: ld-breathe 2.8s ease-in-out infinite; }
+.ld-cap { color: #5f5c5c; font-weight: 600; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; animation: ld-cap 0.45s ease both; }
+.ld-tip { margin-top: -14px; color: #5f5c5c; font-size: 11px; }
+
+/* Pop up selama aksi berjalan: isi halaman masih samar terlihat, ketuk untuk menutup. */
+.ld-tembus { background: rgb(245 245 245 / 0.9); cursor: pointer; animation: ld-muncul 0.15s both; }
+/* Muncul setelah jeda singkat supaya aksi cepat tidak berkedip (portal). */
+.ld-tunda { animation-delay: 0.15s; }
+/* Selagi layar loading halaman tampil, pop up disembunyikan supaya logonya tidak dobel. */
+body:has(.ld-halaman) .ld-tembus { display: none; }
+
+@keyframes ld-sweep { 0% { stroke-dashoffset: 1; } 42%, 72% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -1; } }
+@keyframes ld-cut { 0%, 28% { stroke-dashoffset: 1; } 52%, 80% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -1; } }
+@keyframes ld-breathe { 0%, 100% { transform: scale(0.96); } 60% { transform: scale(1); } }
+@keyframes ld-spin { to { transform: rotate(360deg); } }
+@keyframes ld-cap { from { opacity: 0; transform: translateY(4px); } }
+@keyframes ld-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ld-muncul { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ld-wrap, .ld-cap, .ld-orbit, .ld-mark, .ld-sweep, .ld-cut, .ld-tembus { animation: none; }
+  .ld-sweep, .ld-cut { stroke-dashoffset: 0; }
+}

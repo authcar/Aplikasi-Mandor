@@ -1,5 +1,1 @@
-import { DashboardSkeleton } from "@/components/Skeleton";
-
-export default function Loading() {
-  return <DashboardSkeleton tiles={7} />;
-}
+export { default } from "@/components/MemuatHalaman";

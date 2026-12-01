@@ -1,24 +1,23 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import KotaGlow from "@/app/(portal)/portal/proyek/[id]/KotaGlow";
+import LayarMuat from "@/components/LayarMuat";
 
-// Pop up loading "kota garis" yang sama dengan Project Tracker, dipasang sekali
+// Pop up loading logo Ø Taraco (sama dengan Project Tracker), dipasang sekali
 // di layout. Muncul otomatis, tanpa perlu dipasang di tiap halaman/form, untuk
 // dua hal:
 //   1. PINDAH HALAMAN: mengetuk tautan internal (menu, tile dashboard, tab bar).
-//      Pop up tampil sampai halaman tujuan selesai dimuat, yaitu kerangka
-//      abu-abu (loading.jsx, kelas .skel) sudah diganti isi sebenarnya.
+//      Pop up tampil sampai halaman tujuan terpasang; kalau halaman itu punya
+//      loading.jsx, layar loadingnya (components/MemuatHalaman.jsx) yang meneruskan.
 //   2. AKSI TULIS: permintaan same-origin ke /api/* dengan metode selain
 //      GET/HEAD (kirim laporan, absen, persetujuan, dst.).
 //
 // Pop up baru tampil setelah JEDA_MS (aksi/halaman cepat tidak berkedip), lalu
-// tetap tampil minimal TAMPIL_MIN_MS. Ketuk kartunya untuk menyembunyikan
+// tetap tampil minimal TAMPIL_MIN_MS. Ketuk layarnya untuk menyembunyikan
 // (proses tetap jalan).
 const JEDA_MS = 250;
 const TAMPIL_MIN_MS = 500;
 const NAV_MAKS_MS = 12000; // pengaman: navigasi yang tidak pernah selesai (dibatalkan, gagal)
-const CEK_SKELETON_MS = 80;
 
 // Permintaan latar belakang / senyap: tidak boleh memunculkan pop up. Autosave
 // Man Power (tiap jeda ketikan), detak lokasi kunjungan, notifikasi, sinkron
@@ -125,16 +124,25 @@ export default function MemuatGlobal() {
     const akhiriNav = () => {
       if (!st.nav) return;
       clearTimeout(st.nav.pengaman);
-      clearInterval(st.nav.cek);
       st.nav = null;
       st.selesai();
     };
     st.akhiriNav = akhiriNav;
+    // Layar loading halaman sudah tampil: pop up langsung ditutup (tanpa waktu
+    // minimal) supaya tidak muncul sekilas lagi di atas halaman yang baru jadi.
+    st.serahkan = () => {
+      if (st.berjalan === 1) {
+        clearTimeout(st.jeda);
+        st.sejak = 0;
+        setTampil(false);
+      }
+      akhiriNav();
+    };
     const klik = (e) => {
       const tujuan = tujuanNavigasi(e);
       if (!tujuan) return;
       if (st.nav) akhiriNav();
-      st.nav = { tujuan, asal: window.location.pathname, pengaman: setTimeout(akhiriNav, NAV_MAKS_MS), cek: null };
+      st.nav = { tujuan, asal: window.location.pathname, pengaman: setTimeout(akhiriNav, NAV_MAKS_MS) };
       st.mulai(KETERANGAN_NAV);
     };
     document.addEventListener("click", klik, true);
@@ -146,28 +154,18 @@ export default function MemuatGlobal() {
       clearTimeout(st.tutup);
       if (st.nav) {
         clearTimeout(st.nav.pengaman);
-        clearInterval(st.nav.cek);
         st.nav = null;
       }
     };
   }, []);
 
   // Halaman tujuan sudah dipasang (pathname berubah). Dengan loading.jsx, ini
-  // terjadi begitu kerangka tampil, jadi tunggu sampai kerangka hilang.
+  // terjadi begitu layar loading halaman tampil.
   useEffect(() => {
     const st = s.current;
-    if (!st.nav || pathname === st.nav.asal) return undefined;
-    if (st.nav.cek) return undefined;
-    let kosong = 0;
-    const periksa = () => {
-      // Dua kali berturut-turut tanpa .skel, supaya jeda antar kerangka tidak terhitung selesai.
-      kosong = document.querySelector(".skel") ? 0 : kosong + 1;
-      if (kosong >= 2) st.akhiriNav();
-    };
-    st.nav.cek = setInterval(periksa, CEK_SKELETON_MS);
-    return () => {
-      /* dibersihkan oleh akhiriNav / efek utama */
-    };
+    if (!st.nav || pathname === st.nav.asal) return;
+    if (document.querySelector(".ld-halaman")) st.serahkan();
+    else st.akhiriNav();
   }, [pathname]);
 
   useEffect(() => {
@@ -178,22 +176,12 @@ export default function MemuatGlobal() {
 
   if (!tampil || sembunyi) return null;
   return (
-    <div className="mk" role="status" aria-live="polite" onClick={() => setSembunyi(true)}>
-      <div className="mk-kartu">
-        <div className="mk-gbr">
-          <KotaGlow />
-        </div>
-        <div className="mk-t">
-          <span key={tetap || n} className="mk-ket">
-            {tetap || KETERANGAN_UMUM[n]}
-            <i className="mk-titik" aria-hidden="true" />
-          </span>
-          <span className="mk-bar" aria-hidden="true">
-            <i />
-          </span>
-          <span className="mk-tip">Ketuk untuk menyembunyikan</span>
-        </div>
-      </div>
-    </div>
+    <LayarMuat
+      className="ld-tembus"
+      keterangan={tetap || KETERANGAN_UMUM[n]}
+      kunci={tetap || n}
+      petunjuk="Ketuk untuk menyembunyikan"
+      onClick={() => setSembunyi(true)}
+    />
   );
 }

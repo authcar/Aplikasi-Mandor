@@ -1,5 +1,1 @@
-import { FormSkeleton } from "@/components/Skeleton";
-
-export default function Loading() {
-  return <FormSkeleton fields={3} />;
-}
+export { default } from "@/components/MemuatHalaman";

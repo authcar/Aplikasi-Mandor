@@ -1,12 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
-import KotaGlow from "./proyek/[id]/KotaGlow";
+import LayarMuat from "@/components/LayarMuat";
 
 // Pop up loading selama aksi berjalan dan data baru dimuat, lalu pesan hasil
 // aksi yang melayang di atas navigasi bawah supaya tetap terlihat walau sedang
 // menggulir jauh. Ketuk pesan untuk menutup.
-// Loading: kota garis yang tergambar sendiri, keterangan yang berganti, dan
-// bilah yang berjalan. Ketuk kartunya untuk menyembunyikan (proses tetap jalan).
+// Loading: logo Ø Taraco dengan keterangan yang berganti. Ketuk layarnya untuk menyembunyikan (proses tetap jalan).
 const KETERANGAN = ["Menyimpan perubahan", "Merapikan data", "Hampir selesai"];
 
 // `keterangan` (opsional) = teks tetap pengganti keterangan yang berganti-ganti, mis. untuk halaman klien.
@@ -19,16 +18,13 @@ export function Memuat({ aksi = {}, keterangan }) {
   }, []);
   if (sembunyi) return null;
   return (
-    <div className="memuat" role="status" aria-live="polite" onClick={() => setSembunyi(true)}>
-      <div className="memuat-k memuat-kota">
-        <div className="memuat-gbr"><KotaGlow /></div>
-        <div className="memuat-t">
-          <span key={keterangan || (aksi.memuat ? "m" : n)} className="memuat-ket">{keterangan || (aksi.memuat ? "Memuat data terbaru" : KETERANGAN[n])}<i className="titik" aria-hidden="true" /></span>
-          <span className="memuat-bar" aria-hidden="true"><i /></span>
-          <span className="memuat-tip">Ketuk untuk menyembunyikan</span>
-        </div>
-      </div>
-    </div>
+    <LayarMuat
+      className="ld-tembus ld-tunda"
+      keterangan={keterangan || (aksi.memuat ? "Memuat data terbaru" : KETERANGAN[n])}
+      kunci={keterangan || (aksi.memuat ? "m" : n)}
+      petunjuk="Ketuk untuk menyembunyikan"
+      onClick={() => setSembunyi(true)}
+    />
   );
 }
 

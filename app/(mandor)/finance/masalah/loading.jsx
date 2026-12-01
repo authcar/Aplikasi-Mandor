@@ -1,5 +1,1 @@
-import { ListSkeleton } from "@/components/Skeleton";
-
-export default function Loading() {
-  return <ListSkeleton items={4} />;
-}
+export { default } from "@/components/MemuatHalaman";
