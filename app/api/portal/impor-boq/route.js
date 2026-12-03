@@ -3,7 +3,7 @@ import { randomBytes } from "crypto";
 import { db, hasil, UUID } from "@/lib/portal/db";
 import { ambilProyek } from "@/lib/portal/data";
 import { BUCKET_ITEM } from "@/lib/portal/fotoItem";
-import { tambahItemProyek, gantiItemProyek, gantiItemPilihan } from "@/lib/portal/itemProyek";
+import { tambahItemProyek, gantiItemProyek, gantiItemPilihan, hapusItemPilihan } from "@/lib/portal/itemProyek";
 import { anggotaDariToken, pastikanProyekTaraco, dorongProgres, dorongProgresKetat, lepasTautanTaraco, proyekKartu } from "@/lib/portal/tautTaraco";
 import { hapusSatuProyek } from "@/lib/portal/hapusProyek";
 
@@ -18,6 +18,8 @@ export const dynamic = "force-dynamic";
 //   POST application/json  { aksi: "kandidat" }                  -> { proyek: [...] } yang belum tertaut
 //   POST application/json  { aksi: "tautkan", proyek_id, taraco_id } -> { ok, progres, peringatan? }
 //   POST application/json  { aksi: "hapus", taraco_id, proyek_ids? } -> { ok, ada }  BoQ + proyek tracker dihapus
+//   POST application/json  { aksi: "hapus_item", taraco_id, item_ids }
+//        -> { ok, jumlah }                           sebagian item dihapus (progres & fotonya ikut)
 //   POST multipart         proyek_id, foto
 //        -> { path }                                 satu foto item (gambar kolom C)
 //   POST application/json  { aksi: "daftar", taraco_id }
@@ -149,6 +151,16 @@ export async function POST(req) {
       for (const id of ids) await hapusSatuProyek(id);
       if (!ids.length) await lepasTautanTaraco(b.taraco_id);
       return balas({ ok: true, ada: ids.length > 0 });
+    }
+
+    // Hapus sebagian item BoQ kartu ini tanpa menambah apa pun.
+    if (b.aksi === "hapus_item") {
+      if (!UUID.test(b.taraco_id || "")) return gagal("proyek tidak valid.");
+      const p = await proyekKartu(b.taraco_id);
+      if (!p) return gagal("proyek tidak ditemukan.", 404);
+      const jumlah = await hapusItemPilihan(p.id, Array.isArray(b.item_ids) ? b.item_ids.filter((id) => UUID.test(id)) : []);
+      await dorongProgres(p.id);
+      return balas({ ok: true, jumlah });
     }
 
     if (b.aksi === "simpan") {
