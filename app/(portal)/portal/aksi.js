@@ -11,7 +11,7 @@ import { BUCKET_PROGRES, hapusFotoProgres } from "@/lib/portal/progresFoto";
 import { catatRiwayat } from "@/lib/portal/riwayat";
 import { BUCKET_DEFECT } from "@/lib/portal/defect";
 import { FASE, JENIS, TAHAP, tahapItem, faseMenghalangi } from "@/lib/portal/progresBoq";
-import { JENIS_TERMIN, terminStandar, hariIni } from "@/lib/portal/format";
+import { JENIS_TERMIN, terminStandar, hariIni, MAKS_FOTO_ADDON } from "@/lib/portal/format";
 
 import { pilih, F_ITEM, cekItem, cekFoto, tambahItemProyek, gantiItemProyek } from "@/lib/portal/itemProyek";
 import { dorongProgres } from "@/lib/portal/tautTaraco";
@@ -336,7 +336,9 @@ export async function hapusTermin(id) {
 }
 
 /* ---------- Addons / penambahan biaya ---------- */
-const F_ADDON = ["nama", "nilai", "lunas_tgl"];
+const F_ADDON = ["nama", "nilai", "lunas_tgl", "foto"];
+const SQL_FOTO_ADDON = "jalankan supabase/add_portal_addon_foto.sql di Supabase dulu.";
+const tanpaKolomFoto = (e) => /'foto' column|column .*foto.* does not exist/i.test(e.message || "");
 
 function cekAddon(r) {
   if ("nama" in r && !String(r.nama || "").trim()) throw new Error("Nama addon wajib.");
@@ -345,24 +347,53 @@ function cekAddon(r) {
   return r;
 }
 
+// Foto addon = path hasil unggahan di folder proyeknya sendiri.
+function cekFotoAddon(foto, proyekId) {
+  if (foto == null) return;
+  if (!Array.isArray(foto) || foto.length > MAKS_FOTO_ADDON) throw new Error(`maksimal ${MAKS_FOTO_ADDON} foto per addon.`);
+  if (foto.some((p) => !String(p).startsWith(`${proyekId}/`) || String(p).includes(".."))) throw new Error("foto addon tidak valid.");
+}
+
 export async function tambahAddon(proyekId, f) {
   return jalan(async () => {
     await pastikanProyek(proyekId);
-    await hasil(db().from("portal_addon").insert({ ...cekAddon(pilih(f, F_ADDON)), proyek_id: proyekId }));
+    const baru = cekAddon(pilih(f, F_ADDON));
+    cekFotoAddon(baru.foto, proyekId);
+    try {
+      await hasil(db().from("portal_addon").insert({ ...baru, proyek_id: proyekId }));
+    } catch (e) {
+      await hapusFotoItem(baru.foto); // addon batal dibuat, fotonya jangan tertinggal
+      throw tanpaKolomFoto(e) ? new Error(SQL_FOTO_ADDON) : e;
+    }
   });
 }
 
 export async function ubahAddon(id, patch) {
   return jalan(async () => {
-    await pastikanProyek(await proyekDari("portal_addon", "id", id));
-    await ubah("portal_addon", id, cekAddon(pilih(patch, F_ADDON)));
+    const lama = await hasil(db().from("portal_addon").select("*").eq("id", id).maybeSingle());
+    if (!lama) throw new Error("Data tidak ditemukan.");
+    await pastikanProyek(lama.proyek_id);
+    const p = cekAddon(pilih(patch, F_ADDON));
+    cekFotoAddon(p.foto, lama.proyek_id);
+    try {
+      await ubah("portal_addon", id, p);
+    } catch (e) {
+      if (!tanpaKolomFoto(e)) throw e;
+      await hapusFotoItem(p.foto);
+      throw new Error(SQL_FOTO_ADDON);
+    }
+    // Foto yang dicabut dihapus dari storage.
+    if ("foto" in p) await hapusFotoItem((lama.foto || []).filter((x) => !(p.foto || []).includes(x)));
   });
 }
 
 export async function hapusAddon(id) {
   return jalan(async () => {
-    await pastikanProyek(await proyekDari("portal_addon", "id", id));
+    const lama = await hasil(db().from("portal_addon").select("*").eq("id", id).maybeSingle());
+    if (!lama) throw new Error("Data tidak ditemukan.");
+    await pastikanProyek(lama.proyek_id);
     await hapus("portal_addon", id);
+    await hapusFotoItem(lama.foto);
   });
 }
 

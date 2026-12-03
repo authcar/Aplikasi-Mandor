@@ -50,7 +50,7 @@ export default async function PortalProyekPage({ params }) {
   const [items, termin, addon, klien, supervisors, defect, pm, fotoProgres, riwayat] = await Promise.all([
     itemProyek(proyek).then(urlkanFoto),
     admin ? ambilTermin(proyek.id) : [],
-    admin ? ambilAddon(proyek.id) : [],
+    admin ? ambilAddon(proyek.id, { denganFoto: true }) : [],
     admin ? ambilKlien(proyek.id) : [],
     admin ? ambilSupervisor() : [],
     // Defect (dan sambungan ke Defect List Mandor) hanya dibaca kalau fiturnya aktif.

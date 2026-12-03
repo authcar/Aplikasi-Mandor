@@ -18,7 +18,7 @@ import {
 } from "@/lib/portal/progresBoq";
 import {
   hariIni, tgl, tglTh, rp, pct, angka, tagihanTermin, dibayarTermin, totalDibayar, labelDeadline, statusProyek,
-  JENIS_TERMIN, jenisTermin, nilaiTermin, totalNilai, terminStandar, judulTermin, keteranganTermin, STATUS_DEFECT, DEFECT_AKTIF,
+  MAKS_FOTO_ADDON, JENIS_TERMIN, jenisTermin, nilaiTermin, totalNilai, terminStandar, judulTermin, keteranganTermin, STATUS_DEFECT, DEFECT_AKTIF,
 } from "@/lib/portal/format";
 import { bacaBoq, bacaItemSheet, formatLama } from "@/lib/portal/imporBoq";
 import * as A from "../../aksi";
@@ -1079,8 +1079,38 @@ function AddonBiaya({ proyek, addon, aksi }) {
   const [nama, setNama] = useState("");
   const [nilai, setNilai] = useState(null);
   const [reset, setReset] = useState(0);
+  const [foto, setFoto] = useState([]);
   const ubah = (id, patch, ok) => aksi.jalankan(() => A.ubahAddon(id, patch), ok);
   const total = addon.reduce((a, x) => a + x.nilai, 0);
+
+  // Foto dikecilkan di browser lalu diunggah satu per satu lewat route (server action dibatasi 1 MB).
+  const unggah = async (files) => {
+    const paths = [];
+    for (const file of files) {
+      const fd = new FormData();
+      fd.append("proyek_id", proyek.id);
+      fd.append("foto", await kompresGambar(file, { sisiMaks: 1280, kualitas: 0.75 }));
+      const r = await fetch("/api/portal/item-foto", { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.path) return { error: j.error || "foto gagal diunggah." };
+      paths.push(j.path);
+    }
+    return { paths };
+  };
+  const batas = (files, sisa) => {
+    if (files.length <= sisa) return files;
+    aksi.setMsg(`Gagal: maksimal ${MAKS_FOTO_ADDON} foto per addon.`);
+    return files.slice(0, sisa);
+  };
+  const tambahFoto = (x) => async (e) => {
+    const files = batas([...(e.target.files || [])], MAKS_FOTO_ADDON - x.foto.length);
+    e.target.value = "";
+    if (!files.length) return;
+    await aksi.jalankan(async () => {
+      const { paths, error } = await unggah(files);
+      return error ? { error } : A.ubahAddon(x.id, { foto: [...x.foto, ...paths] });
+    }, `Foto ${x.nama} diunggah.`);
+  };
 
   return (
     <section className="stack">
@@ -1097,6 +1127,19 @@ function AddonBiaya({ proyek, addon, aksi }) {
             </label>
           </div>
           {x.lunas_tgl && <span className="badge b-ok" style={{ alignSelf: "flex-start" }}>Lunas {tgl(x.lunas_tgl)}</span>}
+          <div className="row" style={{ justifyContent: "flex-start", alignItems: "center", gap: 10 }}>
+            <FotoItem nama={x.nama} foto={x.foto_url} />
+            {x.foto.length < MAKS_FOTO_ADDON && (
+              <label className="act" style={{ cursor: "pointer" }}>
+                {x.foto.length ? "Tambah foto" : "Unggah foto"}
+                <input type="file" accept="image/*" multiple hidden disabled={aksi.sibuk} onChange={tambahFoto(x)} />
+              </label>
+            )}
+            {x.foto.length > 0 && (
+              <button type="button" className="act bahaya" disabled={aksi.sibuk}
+                onClick={() => confirm(`Hapus semua foto ${x.nama}?`) && ubah(x.id, { foto: [] }, `Foto ${x.nama} dihapus.`)}>Hapus foto</button>
+            )}
+          </div>
           <div className="acts">
             {!x.lunas_tgl ? (
               <button type="button" className="act" disabled={aksi.sibuk}
@@ -1115,12 +1158,23 @@ function AddonBiaya({ proyek, addon, aksi }) {
         <form className="lipat-b" style={{ gap: 12 }} onSubmit={async (e) => {
           e.preventDefault();
           if (!nama.trim() || nilai == null) return;
-          const ok = await aksi.jalankan(() => A.tambahAddon(proyek.id, { nama, nilai }), `${nama.trim()} ditambahkan.`);
-          if (ok !== false) { setNama(""); setNilai(null); setReset((n) => n + 1); }
+          const ok = await aksi.jalankan(async () => {
+            const { paths, error } = await unggah(foto);
+            if (error) return { error };
+            return A.tambahAddon(proyek.id, { nama, nilai, ...(paths.length && { foto: paths }) });
+          }, `${nama.trim()} ditambahkan.`);
+          if (ok !== false) { setNama(""); setNilai(null); setFoto([]); setReset((n) => n + 1); }
         }}>
           <label className="lbl">Nama<input className="inp" required value={nama} onChange={(e) => setNama(e.target.value)} placeholder="mis. Tambah lemari" /></label>
           <label className="lbl">Nilai
             <InputRupiah key={reset} nilai={nilai} onSimpan={setNilai} />
+          </label>
+          <label className="lbl">Foto (opsional, maksimal {MAKS_FOTO_ADDON})
+            <input key={reset} className="inp" type="file" accept="image/*" multiple disabled={aksi.sibuk}
+              onChange={(e) => {
+                const files = batas([...(e.target.files || [])], MAKS_FOTO_ADDON);
+                setFoto(files);
+              }} />
           </label>
           <button className="btn" disabled={aksi.sibuk || !nama.trim() || nilai == null}>Tambah</button>
         </form>
