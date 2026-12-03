@@ -29,6 +29,8 @@ const tanpaDefect = (tabs) => (DEFECT_AKTIF ? tabs : tabs.filter(([k]) => k !== 
 const TABS = tanpaDefect([["progres", "Progres"], ["mingguan", "Laporan mingguan"], ["item", "Jasa pekerja"], ["termin", "Termin"], ["info", "Info"]]);
 const TABS_SPV = tanpaDefect([["progres", "Progres"], ["mingguan", "Laporan mingguan"], ["defect", "Defect"]]);
 const TABS_TUKANG = [["progres", "Progres"], ["item", "Jasa pekerja"]];
+// Tombol unduh/unggah BoQ di kepala proyek disembunyikan sementara; ubah ke true untuk menampilkan lagi.
+const TOMBOL_BOQ_AKTIF = false;
 
 // Menyimpan file BoQ asli (Excel) di proyek: izin dari server, unggah langsung ke storage
 // (file berisi foto bisa >4,5 MB, melebihi batas body route), lalu dicatat di proyek.
@@ -161,7 +163,7 @@ export default function AdminProyek({ proyek, items, termin, addon = [], klien, 
             <span className="small">Pengiriman belum ditentukan</span>
           ) : null}
         </div>
-        {!tukang && <TombolBoq proyek={proyek} admin={admin} />}
+        {TOMBOL_BOQ_AKTIF && !tukang && <TombolBoq proyek={proyek} admin={admin} />}
       </div>
       {/* Nilai kontrak hanya untuk master; supervisor cukup melihat progres. */}
       <div className="grid2" style={{ gridTemplateColumns: admin || tukang ? "minmax(0,5fr) minmax(0,7fr)" : "1fr" }}>
