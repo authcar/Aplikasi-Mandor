@@ -10,7 +10,7 @@ import { hapusFotoItem } from "@/lib/portal/fotoItem";
 import { BUCKET_PROGRES, hapusFotoProgres } from "@/lib/portal/progresFoto";
 import { catatRiwayat } from "@/lib/portal/riwayat";
 import { BUCKET_DEFECT } from "@/lib/portal/defect";
-import { FASE, JENIS, TAHAP, tahapItem, tahapTerlewat, fotoCukup } from "@/lib/portal/progresBoq";
+import { FASE, JENIS, TAHAP, tahapItem, tahapTerlewat, fasePerluFoto } from "@/lib/portal/progresBoq";
 import { JENIS_TERMIN, terminStandar, hariIni, MAKS_FOTO_ADDON } from "@/lib/portal/format";
 
 import { pilih, F_ITEM, cekItem, cekFoto, tambahItemProyek, gantiItemProyek } from "@/lib/portal/itemProyek";
@@ -118,11 +118,11 @@ export async function hapusBanyakProyek(ids) {
 // persen = seberapa jauh tahap dikerjakan: 1–100 dicatat (tanggal = hari ini),
 // 0 = batal (baris dihapus).
 // Mencatat satu tahap ikut menyelesaikan tahap-tahap sebelumnya (tahapTerlewat).
-// Foto progres satu item (tahap + waktu unggah). null = tidak bisa dicek (tabel/kolom foto belum dibuat),
+// Tahap foto-foto progres satu item. null = tidak bisa dicek (tabel/kolom foto belum dibuat),
 // supaya pencatatan progres tetap jalan sebelum SQL foto dijalankan.
 async function fotoItemRingkas(itemId) {
   try {
-    const { data, error } = await db().from("portal_progres_foto").select("tahap, created_at").eq("item_id", itemId);
+    const { data, error } = await db().from("portal_progres_foto").select("tahap").eq("item_id", itemId);
     return error ? null : data || [];
   } catch {
     return null;
@@ -151,10 +151,11 @@ export async function setProgres(itemId, tahap, persen) {
     const sesudah = tahapItem(item).filter((x) => FASE.findIndex((f) => f.k === x.fase) > FASE.findIndex((f) => f.k === s.fase) && item.progres[x.k]);
     if (persen < 100 && s.w > 0 && sesudah.length)
       throw new Error(`batalkan dulu tahap ${sesudah.map((x) => x.label).join(", ")} item ini.`);
-    // Foto wajib cukup sekali untuk tahap yang dicatat; tahap yang terlewat tidak butuh foto sendiri.
-    if (persen > 0 && s.w > 0) {
+    // Foto bukti minimal 1 per fase yang ikut dicatat (Retensi tidak perlu).
+    if (persen > 0) {
       const foto = await fotoAda;
-      if (foto && !fotoCukup(item, foto, s, hariIni())) throw new Error(`unggah minimal 1 foto untuk tahap ${s.label} dulu.`);
+      const kurang = foto ? fasePerluFoto(item, foto, s) : [];
+      if (kurang.length) throw new Error(`unggah minimal 1 foto ${kurang.map((f) => f.label).join(", ")} dulu.`);
     }
     // Riwayat perubahan (untuk laporan mingguan); tidak dicatat kalau persennya tidak berubah.
     const riwayat = (k, p) =>

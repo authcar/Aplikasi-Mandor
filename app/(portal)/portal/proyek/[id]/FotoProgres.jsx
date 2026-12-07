@@ -36,26 +36,30 @@ export async function kirimFoto(itemId, tahap, files, caption = "", onKirim) {
   return {};
 }
 
-// Pop up foto WAJIB: tahap baru boleh dicatat setelah minimal 1 foto diunggah (boleh banyak).
-// Foto diunggah dulu, lalu tahapnya dicatat dalam satu aksi.
-export function FotoWajib({ item, s, persen, lewat = [], sisa, aksi, tutup }) {
-  const [files, setFiles] = useState([]);
+// Pop up foto WAJIB: satu kotak per fase yang belum punya foto (minimal 1 foto
+// masing-masing, boleh banyak), satu caption untuk semuanya. Foto diunggah dulu,
+// lalu tahapnya dicatat dalam satu aksi.
+export function FotoWajib({ item, s, persen, lewat = [], fase, sisa, aksi, tutup }) {
+  const [pilih, setPilih] = useState({}); // { [fase]: File[] }
   const [caption, setCaption] = useState("");
   const [maju, setMaju] = useState(null); // "terkirim/total" selagi mengunggah
-  const input = useRef(null);
-  const pratinjau = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
-  useEffect(() => () => pratinjau.forEach((u) => URL.revokeObjectURL(u)), [pratinjau]);
-  const pilihFile = (e) => {
-    const baru = Array.from(e.target.files || []);
-    e.target.value = "";
-    setFiles((lama) => [...lama, ...baru].slice(0, Math.min(MAKS_PER_UNGGAH, sisa)));
-  };
+  const total = Object.values(pilih).reduce((a, x) => a + x.length, 0);
+  const maks = Math.min(MAKS_PER_UNGGAH, sisa);
+  const kurang = fase.filter((f) => !pilih[f.k]?.length);
   async function simpan() {
     const ok = await aksi.jalankan(async () => {
-      const r = await kirimFoto(item.id, s.k, files, caption, (a, b) => setMaju(`${a}/${b}`));
-      if (r.error && r.terkirim) setFiles((lama) => lama.slice(r.terkirim)); // yang sudah masuk jangan terkirim dua kali
-      return r.error ? r : A.setProgres(item.id, s.k, persen);
-    }, `${s.label} ${persen >= 100 ? "✓" : `${persen}%`} · ${item.nama} · ${files.length} foto`);
+      let terkirim = 0;
+      for (const f of fase) {
+        const files = pilih[f.k] || [];
+        if (!files.length) continue; // sudah terunggah pada percobaan sebelumnya
+        const r = await kirimFoto(item.id, f.tahap, files, caption, (a) => setMaju(`${terkirim + a}/${total}`));
+        // Yang sudah masuk jangan terkirim dua kali.
+        setPilih((p) => ({ ...p, [f.k]: r.error ? files.slice(r.terkirim) : [] }));
+        if (r.error) return r;
+        terkirim += files.length;
+      }
+      return A.setProgres(item.id, s.k, persen);
+    }, `${s.label} ${persen >= 100 ? "✓" : `${persen}%`} · ${item.nama} · ${total} foto`);
     setMaju(null);
     if (ok) tutup();
   }
@@ -69,37 +73,57 @@ export function FotoWajib({ item, s, persen, lewat = [], sisa, aksi, tutup }) {
         <div className="fprog-body">
           <div className="fprog-form">
             <p className="small" style={{ margin: 0 }}>
-              Unggah minimal <b>1 foto</b> untuk mencatat tahap <b>{s.label}</b>. Boleh lebih dari satu (maks. {Math.min(MAKS_PER_UNGGAH, sisa)}).
+              Unggah minimal <b>1 foto</b> untuk {fase.length > 1 ? "tiap bagian di bawah" : <>bagian <b>{fase[0].label}</b></>} (maks. {maks} foto).
             </p>
             {lewat.length > 0 && (
               <p className="small" style={{ margin: 0 }}>
-                Tahap sebelumnya ikut selesai 100% tanpa perlu foto sendiri: <b>{lewat.map((x) => x.label).join(", ")}</b>.
+                Tahap sebelumnya ikut selesai 100%: <b>{lewat.map((x) => x.label).join(", ")}</b>.
               </p>
             )}
-            <button type="button" className="act" disabled={aksi.sibuk || sisa <= files.length} onClick={() => input.current?.click()}>
-              📷 {files.length ? "Tambah foto lagi" : "Pilih foto"}
-            </button>
-            <input ref={input} type="file" accept="image/*" multiple hidden onChange={pilihFile} />
-            {files.length > 0 && (
-              <div className="fprog-pv">
-                {pratinjau.map((u, n) => (
-                  <span key={u}>
-                    <img src={u} alt="" />
-                    <button type="button" aria-label="Buang foto ini" onClick={() => setFiles(files.filter((_, k) => k !== n))}>×</button>
-                  </span>
-                ))}
-              </div>
-            )}
+            {fase.map((f) => (
+              <PilihFoto key={f.k} label={f.label} files={pilih[f.k] || []} penuh={total >= maks} sibuk={aksi.sibuk}
+                ubah={(files) => setPilih((p) => ({ ...p, [f.k]: files.slice(0, maks - total + (p[f.k]?.length || 0)) }))} />
+            ))}
             <input className="inp" type="text" maxLength={200} value={caption} onChange={(e) => setCaption(e.target.value)}
               placeholder="Caption foto (wajib)" aria-label="Caption foto" required />
-            <button type="button" className="btn" disabled={aksi.sibuk || !files.length || !caption.trim()} onClick={simpan}>
-              {maju ? `Mengunggah ${maju}…` : !files.length ? "Pilih foto dulu" : !caption.trim() ? "Isi caption dulu" : `Unggah ${files.length} foto & catat ${s.label}`}
+            <button type="button" className="btn" disabled={aksi.sibuk || kurang.length > 0 || !caption.trim()} onClick={simpan}>
+              {maju ? `Mengunggah ${maju}…` : kurang.length ? `Pilih foto ${kurang[0].label} dulu` : !caption.trim() ? "Isi caption dulu" : `Unggah ${total} foto & catat ${s.label}`}
             </button>
           </div>
         </div>
       </div>
     </div>,
     document.body
+  );
+}
+
+// Tombol pilih foto + pratinjau untuk satu fase di pop up FotoWajib.
+function PilihFoto({ label, files, ubah, penuh, sibuk }) {
+  const input = useRef(null);
+  const pratinjau = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
+  useEffect(() => () => pratinjau.forEach((u) => URL.revokeObjectURL(u)), [pratinjau]);
+  const pilihFile = (e) => {
+    const baru = Array.from(e.target.files || []);
+    e.target.value = "";
+    ubah([...files, ...baru]);
+  };
+  return (
+    <>
+      <button type="button" className="act" disabled={sibuk || penuh} onClick={() => input.current?.click()}>
+        📷 {files.length ? `Tambah foto ${label} (${files.length})` : `Foto ${label}`}
+      </button>
+      <input ref={input} type="file" accept="image/*" multiple hidden onChange={pilihFile} />
+      {files.length > 0 && (
+        <div className="fprog-pv">
+          {pratinjau.map((u, n) => (
+            <span key={u}>
+              <img src={u} alt="" />
+              <button type="button" aria-label="Buang foto ini" onClick={() => ubah(files.filter((_, k) => k !== n))}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 

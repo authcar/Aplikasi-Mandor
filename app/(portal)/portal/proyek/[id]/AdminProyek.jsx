@@ -14,7 +14,7 @@ import { unggahFotoItem } from "@/lib/portal/unggahFotoItem";
 import TabBar from "../../../TabBar";
 import {
   FASE, JENIS_LABEL, tahapItem, persenItem, persenProyek,
-  tahapTerakhir, tahapBerikut, tahapBar, itemProgres, faseKini, persenTahap, tahapSelesai, tahapTerlewat, fotoCukup,
+  tahapTerakhir, tahapBerikut, tahapBar, itemProgres, faseKini, persenTahap, tahapSelesai, tahapTerlewat, fasePerluFoto,
 } from "@/lib/portal/progresBoq";
 import {
   hariIni, tgl, tglTh, rp, pct, angka, tagihanTermin, dibayarTermin, totalDibayar, labelDeadline, statusProyek,
@@ -273,9 +273,10 @@ function TabProgres({ proyek, items: itemsAsli, aksi, admin, lihat, fotoProgres 
   async function catat(it, s, persen) {
     // Tahap sebelumnya yang belum 100% ikut diselesaikan.
     const lewat = persen > 0 ? tahapTerlewat(it, s) : [];
-    // Foto wajib cukup sekali; kalau belum ada, diminta lewat pop up FotoWajib.
-    if (persen > 0 && s.w > 0 && !fotoCukup(it, fotoItem(it), s, tanggal)) {
-      setPerlu({ it, s, persen, lewat });
+    // Foto bukti minimal 1 per fase; yang kurang diminta lewat pop up FotoWajib.
+    const fase = persen > 0 ? fasePerluFoto(it, fotoItem(it), s) : [];
+    if (fase.length) {
+      setPerlu({ it, s, persen, lewat, fase });
       return false;
     }
     if (lewat.length && !confirm(`${s.label} ${pct(persen)}: ${it.nama}\n\nTahap sebelumnya ikut selesai 100%: ${lewat.map((x) => x.label).join(", ")}.\n\nLanjutkan?`)) return false;
@@ -355,7 +356,7 @@ function TabProgres({ proyek, items: itemsAsli, aksi, admin, lihat, fotoProgres 
   return (
     <>
       {perlu && (
-        <FotoWajib item={perlu.it} s={perlu.s} persen={perlu.persen} lewat={perlu.lewat} aksi={aksi} tutup={() => setPerlu(null)}
+        <FotoWajib item={perlu.it} s={perlu.s} persen={perlu.persen} lewat={perlu.lewat} fase={perlu.fase} aksi={aksi} tutup={() => setPerlu(null)}
           sisa={Math.max(0, MAKS_FOTO - fotoItem(perlu.it).length)} />
       )}
       {/* Pengingat deadline (hanya label; diubah admin di tab Info). */}
@@ -492,7 +493,7 @@ function TahapItem({ it, aksi, admin, kunci, busy, toggle, catat, foto, lihat })
           </button>
         </div>
       )}
-      {kini && <p className="small" style={{ margin: 0 }}>Ketuk tahap terakhir yang sudah jadi. Tahap sebelumnya ikut tercentang, foto cukup sekali.</p>}
+      {kini && <p className="small" style={{ margin: 0 }}>Ketuk tahap terakhir yang sudah jadi. Tahap sebelumnya ikut tercentang. Foto bukti minimal 1 per bagian: Produksi, Pengiriman, Instalasi.</p>}
       {FASE.map((f, i) => {
         const st = tahap.filter((s) => s.fase === f.k);
         if (!st.length || (i < iKini && !lihatLewat)) return null;
