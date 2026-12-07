@@ -10,7 +10,7 @@ import { hapusFotoItem } from "@/lib/portal/fotoItem";
 import { BUCKET_PROGRES, hapusFotoProgres } from "@/lib/portal/progresFoto";
 import { catatRiwayat } from "@/lib/portal/riwayat";
 import { BUCKET_DEFECT } from "@/lib/portal/defect";
-import { FASE, JENIS, TAHAP, tahapItem, faseMenghalangi } from "@/lib/portal/progresBoq";
+import { FASE, JENIS, TAHAP, tahapItem, tahapTerlewat, fotoCukup } from "@/lib/portal/progresBoq";
 import { JENIS_TERMIN, terminStandar, hariIni, MAKS_FOTO_ADDON } from "@/lib/portal/format";
 
 import { pilih, F_ITEM, cekItem, cekFoto, tambahItemProyek, gantiItemProyek } from "@/lib/portal/itemProyek";
@@ -117,12 +117,13 @@ export async function hapusBanyakProyek(ids) {
 /* ---------- Progres (admin & supervisor proyek) ---------- */
 // persen = seberapa jauh tahap dikerjakan: 1–100 dicatat (tanggal = hari ini),
 // 0 = batal (baris dihapus).
-// Jumlah foto progres satu item untuk satu tahap. null = tidak bisa dicek (tabel/kolom foto belum dibuat),
+// Mencatat satu tahap ikut menyelesaikan tahap-tahap sebelumnya (tahapTerlewat).
+// Foto progres satu item (tahap + waktu unggah). null = tidak bisa dicek (tabel/kolom foto belum dibuat),
 // supaya pencatatan progres tetap jalan sebelum SQL foto dijalankan.
-async function jumlahFotoTahap(itemId, tahap) {
+async function fotoItemRingkas(itemId) {
   try {
-    const { count, error } = await db().from("portal_progres_foto").select("id", { count: "exact", head: true }).eq("item_id", itemId).eq("tahap", tahap);
-    return error ? null : count ?? 0;
+    const { data, error } = await db().from("portal_progres_foto").select("tahap, created_at").eq("item_id", itemId);
+    return error ? null : data || [];
   } catch {
     return null;
   }
@@ -132,8 +133,8 @@ export async function setProgres(itemId, tahap, persen) {
   return jalan(async (staf) => {
     persen = Math.round(Number(persen) * 100) / 100;
     if (!(persen >= 0 && persen <= 100)) throw new Error("persen tahap harus 0–100.");
-    // Foto tahap ini dicek bersamaan dengan pengambilan item (hanya dipakai kalau persen > 0).
-    const fotoTahap = persen > 0 ? jumlahFotoTahap(itemId, tahap) : Promise.resolve(null);
+    // Foto dicek bersamaan dengan pengambilan item (hanya dipakai kalau persen > 0).
+    const fotoAda = persen > 0 ? fotoItemRingkas(itemId) : Promise.resolve(null);
     // Item, proyeknya (embed), dan bobot bawaan diambil dalam satu putaran (dulu tiga berurutan).
     const [row, bobotBawaan] = await Promise.all([
       hasil(db().from("portal_item").select("*, portal_progres(*), proyek:portal_proyek(id)").eq("id", itemId).maybeSingle()),
@@ -145,41 +146,42 @@ export async function setProgres(itemId, tahap, persen) {
     const item = { ...i, bobot_tahap: i.bobot_tahap || bobotBawaan?.[i.jenis] || null, ...bacaProgres(portal_progres) };
     const s = tahapItem(item).find((x) => x.k === tahap);
     if (!s) throw new Error("Tahap tidak valid.");
-    // Fase berurutan: tahap baru boleh dicatat setelah fase-fase sebelumnya
-    // selesai 100%, dan tahap tidak bisa dibatalkan atau diturunkan di bawah
-    // 100% selama fase sesudahnya masih punya tahap tercatat (supaya urutan tidak bolong).
-    // Foto wajib: tahap hanya boleh dicatat kalau sudah ada minimal 1 foto progres untuk tahap itu.
-    if (persen > 0 && s.w > 0 && (await fotoTahap) === 0) throw new Error(`unggah minimal 1 foto untuk tahap ${s.label} dulu.`);
-    const penghalang = faseMenghalangi(item, s.fase);
-    if (persen > 0 && penghalang) throw new Error(`selesaikan semua tahap ${penghalang.label.toLowerCase()} dulu.`);
+    // Tahap tidak bisa dibatalkan atau diturunkan di bawah 100% selama fase sesudahnya
+    // masih punya tahap tercatat (supaya urutan tidak bolong).
     const sesudah = tahapItem(item).filter((x) => FASE.findIndex((f) => f.k === x.fase) > FASE.findIndex((f) => f.k === s.fase) && item.progres[x.k]);
     if (persen < 100 && s.w > 0 && sesudah.length)
       throw new Error(`batalkan dulu tahap ${sesudah.map((x) => x.label).join(", ")} item ini.`);
+    // Foto wajib cukup sekali untuk tahap yang dicatat; tahap yang terlewat tidak butuh foto sendiri.
+    if (persen > 0 && s.w > 0) {
+      const foto = await fotoAda;
+      if (foto && !fotoCukup(item, foto, s, hariIni())) throw new Error(`unggah minimal 1 foto untuk tahap ${s.label} dulu.`);
+    }
     // Riwayat perubahan (untuk laporan mingguan); tidak dicatat kalau persennya tidak berubah.
-    const riwayat = () =>
-      persen !== Number(item.porsi[tahap] ?? 0) &&
-      catatRiwayat({ proyekId: row.proyek_id, itemId, tahap, persen, tgl: hariIni(), oleh: staf.id });
+    const riwayat = (k, p) =>
+      p !== Number(item.porsi[k] ?? 0) &&
+      catatRiwayat({ proyekId: row.proyek_id, itemId, tahap: k, persen: p, tgl: hariIni(), oleh: staf.id });
     // Simpan progres dan catat riwayat bersamaan (saling tidak bergantung).
     if (!persen) {
-      await Promise.all([hasil(db().from("portal_progres").delete().eq("item_id", itemId).eq("tahap", tahap)), riwayat()]);
+      await Promise.all([hasil(db().from("portal_progres").delete().eq("item_id", itemId).eq("tahap", tahap)), riwayat(tahap, 0)]);
       // Ke kartu Taraco tidak ditunggu (tiga bolak-balik ke database); jaring pengaman
       // dorongSemuaProgres (lib/portal/syncTaraco.js) menyamakan kalau ada yang terlewat.
       dorongProgres(row.proyek_id);
       return;
     }
+    const isi = [...tahapTerlewat(item, s).map((x) => [x.k, 100]), [tahap, persen]];
     // Tanggal selalu hari ini (tanggal terakhir progres tahap ini diubah).
-    const baris = { item_id: itemId, tahap, selesai_tgl: hariIni(), dicatat_oleh: staf.id, dicatat_at: new Date().toISOString() };
+    const dasar = { item_id: itemId, selesai_tgl: hariIni(), dicatat_oleh: staf.id, dicatat_at: new Date().toISOString() };
     const simpan = async () => {
       try {
-        await hasil(db().from("portal_progres").upsert({ ...baris, persen }));
+        await hasil(db().from("portal_progres").upsert(isi.map(([k, p]) => ({ ...dasar, tahap: k, persen: p }))));
       } catch (e) {
         // Kolom persen belum ada (supabase/add_portal_progres_persen.sql): 100% tetap
         // bisa dicatat seperti dulu; progres sebagian butuh kolomnya.
         if (persen < 100 || !/could not find the 'persen' column|column .*persen.* does not exist/i.test(e.message || "")) throw e;
-        await hasil(db().from("portal_progres").upsert(baris));
+        await hasil(db().from("portal_progres").upsert(isi.map(([k]) => ({ ...dasar, tahap: k }))));
       }
     };
-    await Promise.all([simpan(), riwayat()]);
+    await Promise.all([simpan(), ...isi.map(([k, p]) => riwayat(k, p))]);
     dorongProgres(row.proyek_id);
   }, { admin: false });
 }

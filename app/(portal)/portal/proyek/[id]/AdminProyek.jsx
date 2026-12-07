@@ -14,7 +14,7 @@ import { unggahFotoItem } from "@/lib/portal/unggahFotoItem";
 import TabBar from "../../../TabBar";
 import {
   FASE, JENIS_LABEL, tahapItem, persenItem, persenProyek,
-  tahapTerakhir, tahapBerikut, tahapBar, itemProgres, faseKini, faseTerkunci, tahapTerkunci, persenTahap, tahapSelesai,
+  tahapTerakhir, tahapBerikut, tahapBar, itemProgres, faseKini, persenTahap, tahapSelesai, tahapTerlewat, fotoCukup,
 } from "@/lib/portal/progresBoq";
 import {
   hariIni, tgl, tglTh, rp, pct, angka, tagihanTermin, dibayarTermin, totalDibayar, labelDeadline, statusProyek,
@@ -271,18 +271,25 @@ function TabProgres({ proyek, items: itemsAsli, aksi, admin, lihat, fotoProgres 
 
   // persen 0 = batal, 100 = selesai, di antaranya = baru sebagian.
   async function catat(it, s, persen) {
-    // Foto wajib: tahap baru dicatat setelah minimal 1 foto untuk tahap itu ada.
-    if (persen > 0 && s.w > 0 && !fotoProgres.some((f) => f.item_id === it.id && f.tahap === s.k)) return setPerlu({ it, s, persen });
+    // Tahap sebelumnya yang belum 100% ikut diselesaikan.
+    const lewat = persen > 0 ? tahapTerlewat(it, s) : [];
+    // Foto wajib cukup sekali; kalau belum ada, diminta lewat pop up FotoWajib.
+    if (persen > 0 && s.w > 0 && !fotoCukup(it, fotoItem(it), s, tanggal)) {
+      setPerlu({ it, s, persen, lewat });
+      return false;
+    }
+    if (lewat.length && !confirm(`${s.label} ${pct(persen)}: ${it.nama}\n\nTahap sebelumnya ikut selesai 100%: ${lewat.map((x) => x.label).join(", ")}.\n\nLanjutkan?`)) return false;
     const key = `${it.id}:${s.k}`;
+    const isi = { ...Object.fromEntries(lewat.map((x) => [`${it.id}:${x.k}`, 100])), [key]: persen };
     setBusy(key);
-    setLokal((l) => ({ ...l, [key]: persen }));
+    setLokal((l) => ({ ...l, ...isi }));
     const ok = await aksi.jalankan(
       () => A.setProgres(it.id, s.k, persen),
       !persen ? `${s.label} dibatalkan · ${it.nama}`
         : persen >= 100 ? `${s.label} ✓ ${tgl(tanggal)} · ${it.nama}`
         : `${s.label} ${pct(persen)} · ${it.nama}`
     );
-    if (!ok) setLokal((l) => { const n = { ...l }; delete n[key]; return n; });
+    if (!ok) setLokal((l) => { const n = { ...l }; for (const k in isi) delete n[k]; return n; });
     setBusy(null);
   }
   // Ketuk tombol/bar: tahap tercatat -> batal, belum -> selesai 100%.
@@ -348,7 +355,7 @@ function TabProgres({ proyek, items: itemsAsli, aksi, admin, lihat, fotoProgres 
   return (
     <>
       {perlu && (
-        <FotoWajib item={perlu.it} s={perlu.s} persen={perlu.persen} aksi={aksi} tutup={() => setPerlu(null)}
+        <FotoWajib item={perlu.it} s={perlu.s} persen={perlu.persen} lewat={perlu.lewat} aksi={aksi} tutup={() => setPerlu(null)}
           sisa={Math.max(0, MAKS_FOTO - fotoItem(perlu.it).length)} />
       )}
       {/* Pengingat deadline (hanya label; diubah admin di tab Info). */}
@@ -463,8 +470,11 @@ function TahapItem({ it, aksi, admin, kunci, busy, toggle, catat, foto, lihat })
     const n = x === "" ? 0 : Number(x);
     if (n >= 0 && n <= 100) setV({ ...v, [k]: n });
   };
-  // Simpan kalau berbeda dari yang tercatat.
-  const kirim = (s) => v[s.k] !== awal[s.k] && catat(it, s, v[s.k]);
+  // Simpan kalau berbeda dari yang tercatat. Batal / menunggu foto: slider kembali ke nilai tercatat.
+  const kirim = async (s) => {
+    if (v[s.k] === awal[s.k]) return;
+    if ((await catat(it, s, v[s.k])) === false) setV((x) => ({ ...x, [s.k]: awal[s.k] }));
+  };
   // Fase sebelum fase berjalan sudah selesai 100%: tombolnya disembunyikan supaya
   // yang tampil hanya fase berikutnya. Bisa dibuka lagi untuk membetulkan salah centang.
   const kini = faseKini(it);
@@ -482,37 +492,33 @@ function TahapItem({ it, aksi, admin, kunci, busy, toggle, catat, foto, lihat })
           </button>
         </div>
       )}
+      {kini && <p className="small" style={{ margin: 0 }}>Ketuk tahap terakhir yang sudah jadi. Tahap sebelumnya ikut tercentang, foto cukup sekali.</p>}
       {FASE.map((f, i) => {
         const st = tahap.filter((s) => s.fase === f.k);
-        if (i < iKini && !lihatLewat) return null;
-        // Fase yang fase sebelumnya belum selesai 100% disembunyikan, kecuali
-        // sudah ada tahap tercatat (data lama), supaya masih bisa dibatalkan.
-        const tutup = faseTerkunci(it, f.k);
-        if (!st.length || (tutup && !st.some((s) => it.progres[s.k]))) return null;
+        if (!st.length || (i < iKini && !lihatLewat)) return null;
         return (
           <div key={f.k}>
-            <div className="fl">{f.label}{tutup && " · terkunci"}</div>
+            <div className="fl">{f.label}</div>
             <div className="pills">
               {st.map((s) => {
                 const p = awal[s.k];
-                const mati = kunci || (tutup && !p);
                 return (
                   <div key={s.k} className="tahap-sel">
                     <button type="button" className={`pill${p && p < 100 ? " sebagian" : ""}`} aria-pressed={!!p}
-                      disabled={mati} style={{ ...isiTombol(p), ...(busy === `${it.id}:${s.k}` ? { opacity: 0.5 } : null) }}
+                      disabled={kunci} style={{ ...isiTombol(p), ...(busy === `${it.id}:${s.k}` ? { opacity: 0.5 } : null) }}
                       onClick={() => toggle(it, s)}>
-                      {/* Kotak centang: kosong = ketuk untuk selesai, terisi = sudah dikerjakan, gembok = fase terkunci. */}
-                      <i className={`kotak${tutup && !p ? " gembok" : ""}`} aria-hidden="true" />
+                      {/* Kotak centang: kosong = ketuk untuk selesai, terisi = sudah dikerjakan. */}
+                      <i className="kotak" aria-hidden="true" />
                       <span className="nm">{s.label}</span>
                       {p > 0 && <span className="w">{p < 100 ? pct(p) : tgl(it.progres[s.k])}</span>}
                     </button>
                     <div className="geser mini">
-                      <input type="range" min="0" max="100" step="1" value={v[s.k]} disabled={mati}
+                      <input type="range" min="0" max="100" step="1" value={v[s.k]} disabled={kunci}
                         aria-label={`Progres ${s.label}`} style={{ accentColor: v[s.k] ? warnaPersen(v[s.k]) : WARNA[s.fase] }}
                         onChange={(e) => geser(s.k, Number(e.target.value))} onKeyDown={panah(s.k)}
                         onPointerUp={() => kirim(s)} onKeyUp={() => kirim(s)} onBlur={() => kirim(s)} />
                       <label className="ketik num">
-                        <input type="number" inputMode="decimal" min="0" max="100" step="any" value={v[s.k]} disabled={mati}
+                        <input type="number" inputMode="decimal" min="0" max="100" step="any" value={v[s.k]} disabled={kunci}
                           aria-label={`Progres ${s.label} (ketik)`} onFocus={(e) => e.target.select()}
                           onChange={(e) => ketik(s.k, e.target.value)} onBlur={() => kirim(s)}
                           onKeyDown={(e) => e.key === "Enter" && e.target.blur()} />%

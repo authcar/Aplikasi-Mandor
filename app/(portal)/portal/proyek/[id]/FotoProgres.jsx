@@ -38,7 +38,7 @@ export async function kirimFoto(itemId, tahap, files, caption = "", onKirim) {
 
 // Pop up foto WAJIB: tahap baru boleh dicatat setelah minimal 1 foto diunggah (boleh banyak).
 // Foto diunggah dulu, lalu tahapnya dicatat dalam satu aksi.
-export function FotoWajib({ item, s, persen, sisa, aksi, tutup }) {
+export function FotoWajib({ item, s, persen, lewat = [], sisa, aksi, tutup }) {
   const [files, setFiles] = useState([]);
   const [caption, setCaption] = useState("");
   const [maju, setMaju] = useState(null); // "terkirim/total" selagi mengunggah
@@ -71,6 +71,11 @@ export function FotoWajib({ item, s, persen, sisa, aksi, tutup }) {
             <p className="small" style={{ margin: 0 }}>
               Unggah minimal <b>1 foto</b> untuk mencatat tahap <b>{s.label}</b>. Boleh lebih dari satu (maks. {Math.min(MAKS_PER_UNGGAH, sisa)}).
             </p>
+            {lewat.length > 0 && (
+              <p className="small" style={{ margin: 0 }}>
+                Tahap sebelumnya ikut selesai 100% tanpa perlu foto sendiri: <b>{lewat.map((x) => x.label).join(", ")}</b>.
+              </p>
+            )}
             <button type="button" className="act" disabled={aksi.sibuk || sisa <= files.length} onClick={() => input.current?.click()}>
               📷 {files.length ? "Tambah foto lagi" : "Pilih foto"}
             </button>
